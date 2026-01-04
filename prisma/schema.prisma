@@ -1,0 +1,489 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/**
+ * =========================
+ * CORE
+ * =========================
+ */
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @db.VarChar
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  roles              Role[]
+  projects           Project[]
+  users              User[]
+  sites              Site[]
+  reports            Report[]
+  threads            Thread[]
+  sosIncidents       SosIncident[]
+  attendanceSessions AttendanceSession[]
+  leaveRequests      LeaveRequest[]
+  overtimeRequests   OvertimeRequest[]
+  notifications      Notification[]
+  mediaAssets        MediaAsset[]
+
+  @@map("organizations")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  name        String   @db.VarChar
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  users User[]
+
+  @@index([orgId])
+  @@map("roles")
+}
+
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  name        String   @db.VarChar
+  description String?  @db.Text
+  status      String?  @db.VarChar
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  sites Site[]
+
+  @@index([orgId])
+  @@map("projects")
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  roleId    String   @map("role_id") @db.Uuid
+  fullName  String?  @map("full_name") @db.VarChar
+  email     String?  @db.VarChar
+  phone     String?  @db.VarChar
+  status    String?  @db.VarChar
+  avatarUrl String?  @map("avatar_url") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  role Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  siteMemberships SiteMember[]
+
+  // Reports
+  createdReports  Report[] @relation("reports_created_by")
+  approvedReports Report[] @relation("reports_approved_by")
+
+  // Threads/Messages
+  createdThreads Thread[]       @relation("threads_created_by")
+  threadMembers  ThreadMember[]
+  sentMessages   Message[]      @relation("messages_sender")
+
+  // Requests
+  leaveRequests     LeaveRequest[]    @relation("leave_user")
+  leaveApprovals    LeaveRequest[]    @relation("leave_approved_by")
+  overtimeRequests  OvertimeRequest[] @relation("overtime_user")
+  overtimeApprovals OvertimeRequest[] @relation("overtime_approved_by")
+
+  // Attendance / SOS / Notifications / Media
+  attendanceSessions AttendanceSession[]
+  sosIncidents       SosIncident[]
+  notifications      Notification[]
+  mediaAssets        MediaAsset[]
+
+  // ✅ FIX for ReportItem.assignedTo opposite field
+  assignedReportItems ReportItem[] @relation("report_item_assigned_to")
+
+  @@index([orgId])
+  @@index([roleId])
+  @@map("users")
+}
+
+model Site {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  name      String   @db.VarChar
+  address   String?  @db.Text
+  lat       Decimal? @db.Decimal(10, 7)
+  lng       Decimal? @db.Decimal(10, 7)
+  status    String?  @db.VarChar
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  org     Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  siteMembers        SiteMember[]
+  reports            Report[]
+  attendanceSessions AttendanceSession[]
+
+  @@index([orgId])
+  @@index([projectId])
+  @@map("sites")
+}
+
+model SiteMember {
+  id         String    @id @default(uuid()) @db.Uuid
+  siteId     String    @map("site_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  jobTitle   String?   @map("job_title") @db.VarChar
+  isActive   Boolean   @default(true) @map("is_active")
+  assignedAt DateTime? @map("assigned_at")
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, userId])
+  @@index([userId])
+  @@map("site_members")
+}
+
+/**
+ * =========================
+ * REPORTS
+ * =========================
+ */
+
+model Report {
+  id          String @id @default(uuid()) @db.Uuid
+  orgId       String @map("org_id") @db.Uuid
+  siteId      String @map("site_id") @db.Uuid
+  createdById String @map("created_by") @db.Uuid
+
+  title  String  @db.VarChar
+  type   String? @db.VarChar
+  status String? @db.VarChar
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  submittedAt  DateTime? @map("submitted_at")
+  approvedById String?   @map("approved_by") @db.Uuid
+  approvedAt   DateTime? @map("approved_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  site Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  createdBy  User  @relation("reports_created_by", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User? @relation("reports_approved_by", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  sections    ReportSection[]
+  items       ReportItem[]
+  mediaAssets MediaAsset[]
+
+  @@index([orgId])
+  @@index([siteId])
+  @@index([createdById])
+  @@map("reports")
+}
+
+model ReportSection {
+  id        String @id @default(uuid()) @db.Uuid
+  reportId  String @map("report_id") @db.Uuid
+  title     String @db.VarChar
+  sortOrder Int    @map("sort_order")
+
+  report Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  items  ReportItem[]
+
+  @@index([reportId])
+  @@map("report_sections")
+}
+
+model ReportItem {
+  id        String @id @default(uuid()) @db.Uuid
+  reportId  String @map("report_id") @db.Uuid
+  sectionId String @map("section_id") @db.Uuid
+
+  title    String  @db.VarChar
+  itemType String? @map("item_type") @db.VarChar
+  severity String? @db.VarChar
+  status   String? @db.VarChar
+
+  assignedToId String?   @map("assigned_to") @db.Uuid
+  dueDate      DateTime? @map("due_date") @db.Date
+
+  notes     String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  report  Report        @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  section ReportSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  // ✅ relation name must match User.assignedReportItems
+  assignedTo User? @relation("report_item_assigned_to", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  responses   ReportItemResponse[]
+  mediaAssets MediaAsset[]
+
+  @@index([reportId])
+  @@index([sectionId])
+  @@index([assignedToId])
+  @@map("report_items")
+}
+
+model ReportItemResponse {
+  id           String   @id @default(uuid()) @db.Uuid
+  reportItemId String   @map("report_item_id") @db.Uuid
+  responseJson Json     @map("response_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  reportItem ReportItem @relation(fields: [reportItemId], references: [id], onDelete: Cascade)
+
+  @@index([reportItemId])
+  @@map("report_item_responses")
+}
+
+/**
+ * =========================
+ * CHAT
+ * =========================
+ */
+
+model Thread {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  type        String?  @db.VarChar
+  title       String?  @db.VarChar
+  createdById String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy User         @relation("threads_created_by", fields: [createdById], references: [id], onDelete: Restrict)
+
+  members  ThreadMember[]
+  messages Message[]
+
+  @@index([orgId])
+  @@index([createdById])
+  @@map("threads")
+}
+
+model ThreadMember {
+  id       String    @id @default(uuid()) @db.Uuid
+  threadId String    @map("thread_id") @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  isAdmin  Boolean   @default(false) @map("is_admin")
+  joinedAt DateTime? @map("joined_at")
+
+  thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, userId])
+  @@index([userId])
+  @@map("thread_members")
+}
+
+model Message {
+  id          String   @id @default(uuid()) @db.Uuid
+  threadId    String   @map("thread_id") @db.Uuid
+  senderId    String   @map("sender_id") @db.Uuid
+  messageType String?  @map("message_type") @db.VarChar
+  content     String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender User   @relation("messages_sender", fields: [senderId], references: [id], onDelete: Restrict)
+
+  mediaAssets MediaAsset[]
+
+  @@index([threadId])
+  @@index([senderId])
+  @@map("messages")
+}
+
+/**
+ * =========================
+ * SOS
+ * =========================
+ */
+
+model SosIncident {
+  id        String    @id @default(uuid()) @db.Uuid
+  orgId     String    @map("org_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  status    String?   @db.VarChar
+  lat       Decimal?  @db.Decimal(10, 7)
+  lng       Decimal?  @db.Decimal(10, 7)
+  startedAt DateTime? @map("started_at")
+  endedAt   DateTime? @map("ended_at")
+  notes     String?   @db.Text
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  events      SosEvent[]
+  mediaAssets MediaAsset[]
+
+  @@index([orgId])
+  @@index([userId])
+  @@map("sos_incidents")
+}
+
+model SosEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  incidentId  String   @map("incident_id") @db.Uuid
+  eventType   String?  @map("event_type") @db.VarChar
+  payloadJson Json?    @map("payload_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  incident SosIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId])
+  @@map("sos_events")
+}
+
+/**
+ * =========================
+ * ATTENDANCE / REQUESTS
+ * =========================
+ */
+
+model AttendanceSession {
+  id     String @id @default(uuid()) @db.Uuid
+  orgId  String @map("org_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  siteId String @map("site_id") @db.Uuid
+
+  clockInAt  DateTime? @map("clock_in_at")
+  clockInLat Decimal?  @map("clock_in_lat") @db.Decimal(10, 7)
+  clockInLng Decimal?  @map("clock_in_lng") @db.Decimal(10, 7)
+
+  clockOutAt  DateTime? @map("clock_out_at")
+  clockOutLat Decimal?  @map("clock_out_lat") @db.Decimal(10, 7)
+  clockOutLng Decimal?  @map("clock_out_lng") @db.Decimal(10, 7)
+
+  totalMinutes Int?     @map("total_minutes")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  site Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([userId])
+  @@index([siteId])
+  @@map("attendance_sessions")
+}
+
+model LeaveRequest {
+  id           String    @id @default(uuid()) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  leaveType    String?   @map("leave_type") @db.VarChar
+  startDate    DateTime? @map("start_date") @db.Date
+  endDate      DateTime? @map("end_date") @db.Date
+  reason       String?   @db.Text
+  status       String?   @db.VarChar
+  approvedById String?   @map("approved_by") @db.Uuid
+  approvedAt   DateTime? @map("approved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user       User         @relation("leave_user", fields: [userId], references: [id], onDelete: Cascade)
+  approvedBy User?        @relation("leave_approved_by", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+  @@index([userId])
+  @@map("leave_requests")
+}
+
+model OvertimeRequest {
+  id           String    @id @default(uuid()) @db.Uuid
+  orgId        String    @map("org_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  overtimeDate DateTime? @map("overtime_date") @db.Date
+  minutes      Int?
+  reason       String?   @db.Text
+  status       String?   @db.VarChar
+  approvedById String?   @map("approved_by") @db.Uuid
+  approvedAt   DateTime? @map("approved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user       User         @relation("overtime_user", fields: [userId], references: [id], onDelete: Cascade)
+  approvedBy User?        @relation("overtime_approved_by", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+  @@index([userId])
+  @@map("overtime_requests")
+}
+
+/**
+ * =========================
+ * NOTIFICATIONS
+ * =========================
+ */
+
+model Notification {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  type        String?  @db.VarChar
+  title       String?  @db.VarChar
+  body        String?  @db.Text
+  payloadJson Json?    @map("payload_json")
+  isRead      Boolean  @default(false) @map("is_read")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([userId])
+  @@map("notifications")
+}
+
+/**
+ * =========================
+ * MEDIA ASSETS
+ * =========================
+ */
+
+model MediaAsset {
+  id          String @id @default(uuid()) @db.Uuid
+  orgId       String @map("org_id") @db.Uuid
+  ownerUserId String @map("owner_user_id") @db.Uuid
+
+  reportId      String? @map("report_id") @db.Uuid
+  reportItemId  String? @map("report_item_id") @db.Uuid
+  messageId     String? @map("message_id") @db.Uuid
+  sosIncidentId String? @map("sos_incident_id") @db.Uuid
+
+  kind            String?  @db.VarChar
+  url             String?  @db.Text
+  thumbnailUrl    String?  @map("thumbnail_url") @db.Text
+  durationSeconds Int?     @map("duration_seconds")
+  metadataJson    Json?    @map("metadata_json")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  org   Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  owner User         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  report      Report?      @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reportItem  ReportItem?  @relation(fields: [reportItemId], references: [id], onDelete: Cascade)
+  message     Message?     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  sosIncident SosIncident? @relation(fields: [sosIncidentId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@index([ownerUserId])
+  @@map("media_assets")
+}
