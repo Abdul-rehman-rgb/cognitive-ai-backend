@@ -14,7 +14,7 @@ app.use(clerkMiddleware());
 
 app.get("/health", async (req, res) => {
   try {
-    await prisma.user.count(); // simple DB check
+    await prisma.user.count(); // simpsle DB check
     res.json({ ok: true, db: "connected", time: new Date().toISOString() });
   } catch (e) {
     res.status(500).json({
